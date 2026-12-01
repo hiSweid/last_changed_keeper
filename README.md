@@ -1,9 +1,11 @@
 # Last Changed Keeper
 
+<!-- ha-marketplace:exclude-start -->
 [![Validate](https://github.com/hiSweid/last_changed_keeper/actions/workflows/validate.yml/badge.svg)](https://github.com/hiSweid/last_changed_keeper/actions/workflows/validate.yml)
 [![Marketplace | HACS Default](https://img.shields.io/badge/Marketplace%20%7C%20HACS-Default-41BDF5.svg)](https://www.hacs.xyz/docs/marketplace/)
 ![Version](https://img.shields.io/github/v/release/hiSweid/last_changed_keeper?label=version)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.11%2B-blue.svg)
+<!-- ha-marketplace:exclude-end -->
 
 Keeps the **real "last changed"** time of your entities after a Home Assistant
 restart. Normally `last_changed` jumps to the restart time ("2 seconds ago"
@@ -70,6 +72,7 @@ for when that didn't happen (a crash, a purged restore-state cache, a long
 outage). Controlled by the **restore automation/script `last_triggered`**
 toggle (default: on).
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 Last Changed Keeper is in the default catalog — no custom repository needed.
@@ -94,6 +97,7 @@ HACS installs move to the Marketplace automatically when you update to 2026.11.
    → *Explore & download repositories*.
 2. Download it, restart Home Assistant.
 3. *Settings → Devices & Services → Add Integration* → "Last Changed Keeper".
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
