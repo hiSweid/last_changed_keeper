@@ -2,6 +2,14 @@
 
 All notable changes. Loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.20] — 2026-12-24
+### Fixed
+- **CI test runs are green again.** `habluetooth` released a new major
+  version that dropped `recover_adapter`, which the pinned test plugin's
+  Bluetooth fixture still patches. The test requirements now pin
+  `habluetooth` to the version Home Assistant 2026.10.4 actually ships with,
+  instead of letting pip resolve to the newest (incompatible) one.
+
 ## [0.9.19] — 2026-10-29
 ### Added
 - The manifest declares `categories` (`helpers.store_value`), which the Home
