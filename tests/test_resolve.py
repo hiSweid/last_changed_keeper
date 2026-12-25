@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 
+import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -180,6 +181,38 @@ async def test_unbounded_deep_result_discarded_near_purge_boundary(
     job = _make_job(hass)
     result = await job._resolve("automation.stable", live, None)
     assert result is None
+
+
+@pytest.mark.parametrize(
+    ("keep_days", "age_days", "trusted"),
+    [
+        (7, 7.2, False),  # not purged yet, the purge only runs once a day
+        (7, 7, False),
+        (7, 6.9, False),  # first restart that survived the last purge
+        (7, 3, True),
+        (1, 0.9, False),
+        (1, 0.3, True),  # a short retention still leaves a usable window
+    ],
+)
+async def test_purge_boundary_margin_reaches_into_the_retention_window(
+    recorder_mock, hass: HomeAssistant, monkeypatch, keep_days, age_days, trusted
+) -> None:
+    """Regression: the margin used to be added on the far side of the
+    boundary, where purge leaves no rows, so the guard never rejected the
+    oldest surviving restart it was written for."""
+    hass.states.async_set("switch.speaker_loudness", "on")
+    live = hass.states.get("switch.speaker_loudness")
+    now = live.last_changed
+    oldest = now - timedelta(days=age_days)
+    rows = [FakeRow("on", oldest, oldest), FakeRow("on", now, now)]
+    monkeypatch.setattr(
+        lck, "get_last_state_changes", lambda _hass, _number, eid: {eid: rows}
+    )
+    monkeypatch.setattr(lck.get_instance(hass), "keep_days", keep_days)
+
+    result = await _make_job(hass)._resolve("switch.speaker_loudness", live, None)
+
+    assert result == (oldest if trusted else None)
 
 
 async def test_unbounded_deep_result_used_when_well_inside_purge_boundary(

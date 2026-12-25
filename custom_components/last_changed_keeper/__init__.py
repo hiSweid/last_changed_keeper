@@ -612,7 +612,9 @@ class _RestoreJob:
         this ever re-checked an already-"confirmed" entity. So anything not
         in self._confirmed has its *existing* stored entry (if any) carried
         forward unchanged instead — no worse than before, and not actively
-        made wrong.
+        made wrong. The same goes for an entity that is unavailable right
+        now: many integrations set theirs unavailable on shutdown before
+        this listener runs, and the stored value is still their last real one.
 
         Used both as the EVENT_HOMEASSISTANT_STOP listener (receives an
         Event) and as the periodic snapshot timer (receives a datetime) —
@@ -622,12 +624,15 @@ class _RestoreJob:
         data: dict[str, dict[str, str]] = {}
         for entity_id in self._targets(domains, entities, exclude, labels, areas):
             live = self.hass.states.get(entity_id)
-            if live is None or live.state in INVALID_STATES:
-                continue
-            if entity_id in self._confirmed:
+            if (
+                live is not None
+                and live.state not in INVALID_STATES
+                and entity_id in self._confirmed
+            ):
                 data[entity_id] = {"s": live.state, "t": live.last_changed.isoformat()}
                 continue
-            prior = self._snapshot.get(entity_id)
+            # A genuine change still waiting for its debounce is newer.
+            prior = self._dirty.get(entity_id) or self._snapshot.get(entity_id)
             if prior is not None:
                 data[entity_id] = prior
         await self._store.async_save(data)
@@ -1337,10 +1342,9 @@ class _RestoreJob:
         the real first occurrence" — it can just as easily mean "the older,
         equally-artificial rows that used to bound this run aren't there
         anymore". The two are indistinguishable from inside a single
-        entity's history, so any unbounded result landing at or before the
-        boundary (plus PURGE_BOUNDARY_MARGIN_DAYS, to absorb purge running
-        only periodically rather than continuously) is treated as unproven
-        rather than applied. If auto-purge is off there is no enforced
+        entity's history, so any unbounded result older than the boundary,
+        or less than PURGE_BOUNDARY_MARGIN_DAYS inside it, is treated as
+        unproven rather than applied. If auto-purge is off there is no enforced
         retention boundary to compare against, so the check is skipped.
         """
         try:
@@ -1349,9 +1353,10 @@ class _RestoreJob:
             return False
         if not instance.auto_purge:
             return False
-        boundary = dt_util.utcnow() - timedelta(
-            days=instance.keep_days + PURGE_BOUNDARY_MARGIN_DAYS
-        )
+        keep_days = instance.keep_days
+        # At most half the window, or a short retention would leave nothing.
+        margin = min(PURGE_BOUNDARY_MARGIN_DAYS, keep_days / 2)
+        boundary = dt_util.utcnow() - timedelta(days=keep_days - margin)
         return ts <= boundary
 
     def _newer_snapshot_ts(

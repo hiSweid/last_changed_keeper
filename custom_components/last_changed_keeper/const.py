@@ -199,16 +199,13 @@ MARGIN_SECONDS = 1.5
 # Depth of the per-entity fallback query.
 HISTORY_DEPTH = 100
 
-# Extra margin (days) added on top of the recorder's own purge_keep_days when
-# deciding whether an "unbounded, history exhausted" resolve result (_resolve
-# step 4) is trustworthy. Recorder purge runs periodically rather than
-# continuously (its own default interval is once a day), so the oldest row
-# actually still in the database can lag the nominal now-minus-keep_days
-# cutoff by up to about a purge cycle. Without this margin, a same-value run
-# that happens to end right at that lag would look like it reached a real
-# origin when it may have simply run out of retained rows — indistinguishable
-# from a restart artifact whose earlier history was purged (see the
-# _near_purge_boundary docstring).
+# How far (days) inside the recorder's purge_keep_days window an "unbounded,
+# history exhausted" resolve result (_resolve step 4) is still distrusted. Purge
+# deletes everything older than the window, so what it leaves as an entity's
+# oldest row is typically the first restart *after* that cutoff — somewhat
+# younger than purge_keep_days, not older. Without this margin such a restart
+# artifact would look like the run's real origin (see the _near_purge_boundary
+# docstring).
 PURGE_BOUNDARY_MARGIN_DAYS = 2
 
 # Time window (days) for the bulk query of all entities at once.

@@ -2,6 +2,21 @@
 
 All notable changes. Loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.22] — 2026-12-25
+### Fixed
+- **Entities that are unavailable while the snapshot is written keep their
+  stored timestamp.** Many integrations (Sonos, for example) set their entities
+  unavailable on shutdown before the snapshot is saved. Their entries were
+  dropped, so after a clean restart only the recorder was left to ask, and
+  `last_changed` moved to a restart from a few days ago. The same happened to
+  devices that were offline during a periodic write.
+- **The purge guard from 0.9.3 works as described.** Its safety margin was
+  added on the wrong side of the retention boundary, so the oldest restart that
+  survived a purge was still accepted as the real last change. Results from
+  within two days of the boundary (half the window for a retention below four
+  days) are now discarded. An entity without a stored timestamp may therefore
+  show the restart time where it used to show an older, equally wrong one.
+
 ## [0.9.21] — 2026-12-25
 ### Changed
 - **Entities without a provable answer no longer cause recorder queries every

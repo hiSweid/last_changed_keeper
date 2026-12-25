@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 
+import pytest
 from homeassistant.core import Event, HomeAssistant, State
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -346,6 +347,47 @@ async def test_snapshot_write_omits_never_examined_entity_with_no_prior_entry(
     await job.async_write_snapshot()
 
     assert "light.kitchen" not in job._snapshot
+
+
+@pytest.mark.parametrize("gone", ["unavailable", "unknown"])
+async def test_snapshot_write_keeps_entry_of_unavailable_entity(
+    recorder_mock, hass: HomeAssistant, gone: str
+) -> None:
+    """Regression: many integrations set their entities unavailable on
+    shutdown before the snapshot is written. That must not cost them their
+    stored entry - the next boot would only find restart artifacts in the
+    recorder and settle for one of those."""
+    good_ts = dt_util.utcnow() - timedelta(days=11)
+    stored = {"s": "on", "t": good_ts.isoformat()}
+    hass.states.async_set("switch.speaker_loudness", "on")
+    job = _make_job(hass, snapshot={"switch.speaker_loudness": stored})
+    job._mark_confirmed("switch.speaker_loudness")
+    hass.states.async_set("switch.speaker_loudness", gone)
+
+    await job.async_write_snapshot()
+
+    assert job._snapshot["switch.speaker_loudness"] == stored
+    # Next boot: same value again, so the real timestamp is restored.
+    hass.states.async_set("switch.speaker_loudness", "on")
+    live = hass.states.get("switch.speaker_loudness")
+    assert await job._resolve("switch.speaker_loudness", live, None) == good_ts
+
+
+async def test_snapshot_write_prefers_unflushed_change_of_unavailable_entity(
+    recorder_mock, hass: HomeAssistant
+) -> None:
+    """A genuine change still waiting for its debounce is newer than the
+    stored entry and must win over it."""
+    hass.states.async_set("light.kitchen", "unavailable")
+    now = dt_util.utcnow()
+    old = {"s": "on", "t": (now - timedelta(days=3)).isoformat()}
+    new = {"s": "off", "t": (now - timedelta(seconds=5)).isoformat()}
+    job = _make_job(hass, snapshot={"light.kitchen": old})
+    job._dirty["light.kitchen"] = new
+
+    await job.async_write_snapshot()
+
+    assert job._snapshot["light.kitchen"] == new
 
 
 async def test_snapshot_write_uses_live_value_for_confirmed_entity(
