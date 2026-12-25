@@ -147,6 +147,13 @@ PENDING_RECOVERY_MAX_WAIT_SECONDS = 10
 # tick, so this sweep also covers it once that ladder gives up.
 NEW_TARGET_SCAN_INTERVAL_SECONDS = 300
 
+# An entity the recorder has no provable answer for (typically a static one
+# whose last real change is older than the retention period) stays unconfirmed
+# for good. Retrying it on every tick means one deep query per such entity
+# every five minutes, forever. So the sweep retries on tick 1, 2, 4, 8, ... and
+# from this many ticks on at that fixed distance (64 ticks = about 5 hours).
+UNCONFIRMED_RETRY_MAX_TICKS = 64
+
 EVENT_RESTORED = f"{DOMAIN}_restored"
 
 # Snapshot store (fallback when the recorder no longer has the entity).

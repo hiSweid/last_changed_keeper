@@ -349,3 +349,30 @@ async def test_unconfirmed_entity_gone_unavailable_is_skipped_not_crashed(
     await _flush_discovery_sweep(hass)  # must not raise
 
     assert "light.flaky_bulb" in job._unconfirmed
+
+
+async def test_unresolvable_entity_is_retried_at_growing_intervals(
+    recorder_mock, enable_custom_integrations, hass: HomeAssistant
+) -> None:
+    """Without a provable answer an entity stays unconfirmed forever; the
+    sweep must not spend a deep recorder query on it every five minutes. A
+    reset last_changed starts the schedule over."""
+    hass.states.async_set("light.stuck_bulb", "on")
+    entry = await _add_entry(hass)
+    job = entry.runtime_data
+    await hass.async_block_till_done()
+
+    def attempts(ticks: int) -> list[int]:
+        return [
+            tick
+            for tick in range(1, ticks + 1)
+            if job._due_for_retry({"light.stuck_bulb"})
+        ]
+
+    assert attempts(200) == [1, 2, 4, 8, 16, 32, 64, 128, 192]
+
+    # Unavailable: not counted, and due right away once it is back.
+    hass.states.async_set("light.stuck_bulb", "unavailable")
+    assert attempts(3) == []
+    hass.states.async_set("light.stuck_bulb", "on")
+    assert attempts(3) == [1, 2]

@@ -2,6 +2,16 @@
 
 All notable changes. Loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.21] — 2026-12-25
+### Changed
+- **Entities without a provable answer no longer cause recorder queries every
+  five minutes.** An entity whose last real change is older than the recorder's
+  retention can never be resolved, yet the periodic sweep queried its history
+  again on every tick, for as long as Home Assistant was running. On an
+  installation with 3,000 entities that affected several hundred of them. The
+  sweep now retries after 5, 10, 20, 40, ... minutes and then about every five
+  hours. An entity whose `last_changed` is reset starts over right away.
+
 ## [0.9.20] — 2026-12-24
 ### Fixed
 - **CI test runs are green again.** `habluetooth` released a new major

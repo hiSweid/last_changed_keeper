@@ -140,6 +140,7 @@ from .const import (
     STORAGE_KEY,
     STORAGE_KEY_RUNS,
     STORAGE_VERSION,
+    UNCONFIRMED_RETRY_MAX_TICKS,
     VERIFY_AFTER_BOOT_DELAY,
 )
 
@@ -393,6 +394,9 @@ class _RestoreJob:
         # alone isn't enough.
         self._known_targets: set[str] = set()
         self._unsub_target_discovery_timer: CALLBACK_TYPE | None = None
+        # Per still-unconfirmed entity: the live last_changed the sweep saw
+        # and how many ticks it has been stuck on it — see _due_for_retry.
+        self._sweep_ticks: dict[str, tuple[datetime, int]] = {}
 
         # ----- Feature: recorder commit-wait coalescing --------------------
         # monotonic timestamp of the last time _wait_for_recorder_commit
@@ -1718,8 +1722,9 @@ class _RestoreJob:
         entry on success.
 
         No fast retry ladder is armed for anything still unresolved here:
-        the next periodic sweep will simply pick it up again, since it
-        stays in self._unconfirmed until it's genuinely fixed.
+        a later periodic sweep will simply pick it up again, since it
+        stays in self._unconfirmed until it's genuinely fixed. The distance
+        between those attempts grows, see _due_for_retry.
         """
         candidates: list[str] = []
         candidate_last_changed: dict[str, datetime] = {}
@@ -1891,9 +1896,35 @@ class _RestoreJob:
             self._confirmed -= new_targets
             self.hass.async_create_task(self._drain_reregister_burst(new_targets))
 
-        stale = self._unconfirmed - new_targets
-        if stale:
-            self.hass.async_create_task(self._drain_unconfirmed_burst(stale))
+        due = self._due_for_retry(self._unconfirmed - new_targets)
+        if due:
+            self.hass.async_create_task(self._drain_unconfirmed_burst(due))
+
+    @callback
+    def _due_for_retry(self, stale: set[str]) -> set[str]:
+        """Count one sweep tick for every stuck entity and return those whose
+        next attempt is due: tick 1, 2, 4, 8, ... and then every
+        UNCONFIRMED_RETRY_MAX_TICKS.
+
+        An answer that is merely late (recorder cold start) shows up within
+        the first few attempts; after that, each one is a deep query that
+        returns the same nothing. A changed live last_changed restarts the
+        count, and an unavailable entity isn't counted at all, so one that
+        comes back late still gets its first attempt on the very next tick.
+        """
+        ticks: dict[str, tuple[datetime, int]] = {}
+        due: set[str] = set()
+        for entity_id in stale:
+            live = self.hass.states.get(entity_id)
+            if live is None or live.state in INVALID_STATES:
+                continue
+            seen, count = self._sweep_ticks.get(entity_id, (None, 0))
+            count = count + 1 if seen == live.last_changed else 1
+            ticks[entity_id] = (live.last_changed, count)
+            if count.bit_count() == 1 or count % UNCONFIRMED_RETRY_MAX_TICKS == 0:
+                due.add(entity_id)
+        self._sweep_ticks = ticks
+        return due
 
     @callback
     def _resubscribe_persistent_listeners(self) -> None:
